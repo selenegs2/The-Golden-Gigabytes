@@ -1,8 +1,12 @@
 const $ = id => document.getElementById(id);
 
+const CURRENT_USER_ID = 1;
+const API_BASE = "";
+
 let tasks = [];
 let nextId = 1;
 let currentFilter = "all";
+let isAiPriorityView = false;
 let selectedDate = dateKey(new Date());
 let calendarMonth = new Date();
 calendarMonth.setDate(1);
@@ -21,6 +25,98 @@ function addItem(parent, className, text, tag = "div") {
     item.textContent = text;
     parent.appendChild(item);
     return item;
+}
+
+function setAiPriorityMode(enabled) {
+    isAiPriorityView = enabled;
+
+    const btn = $("aiPriorityBtn");
+    const banner = $("aiPriorityBanner");
+    if (btn) {
+        btn.classList.toggle("active", enabled);
+        btn.textContent = enabled ? "↩ Standard View" : "✨ AI Priority View";
+    }
+    if (banner) {
+        banner.hidden = !enabled;
+    }
+
+    renderTasks();
+}
+
+async function fetchAiPrioritization() {
+    const btn = $("aiPriorityBtn");
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Prioritizing...";
+    }
+
+    try {
+        const res = await fetch(`${API_BASE}/api/ai/prioritize`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                user_id: CURRENT_USER_ID,
+                persist_temporary: false,
+                tasks
+            })
+        });
+
+        if (!res.ok) {
+            throw new Error(`Server responded with ${res.status}`);
+        }
+
+        const data = await res.json();
+        const prioritized = Array.isArray(data.prioritized_assignments)
+            ? data.prioritized_assignments
+            : [];
+
+        const byId = new Map();
+        const byTitle = new Map();
+        prioritized.forEach((item, idx) => {
+            const meta = {
+                aiRank: idx + 1,
+                aiScore: item.ai_priority_score ?? item.priority_score ?? null,
+                aiRationale: item.ai_rationale ?? item.rationale ?? ""
+            };
+            if (item.assignment_id !== undefined && item.assignment_id !== null) {
+                byId.set(String(item.assignment_id), meta);
+            }
+            if (item.title) {
+                byTitle.set(String(item.title).trim().toLowerCase(), meta);
+            }
+        });
+
+        tasks = tasks.map(t => {
+            const match =
+                byId.get(String(t.id)) ||
+                byTitle.get(t.title.trim().toLowerCase());
+
+            return {
+                ...t,
+                aiRank: match ? match.aiRank : 9999,
+                aiScore: match ? match.aiScore : null,
+                aiRationale: match ? match.aiRationale : ""
+            };
+        });
+
+        const incomplete = tasks
+            .filter(t => !t.completed)
+            .sort((a, b) => a.aiRank - b.aiRank || a.dueDate.localeCompare(b.dueDate));
+        const completed = tasks.filter(t => t.completed);
+
+        tasks = [...incomplete, ...completed];
+        setAiPriorityMode(true);
+    } catch (err) {
+        console.error("AI Priority View error:", err);
+        alert("Unable to fetch AI priority recommendations right now.");
+        if (btn) {
+            btn.textContent = isAiPriorityView ? "↩ Standard View" : "✨ AI Priority View";
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+        }
+    }
 }
 
 function renderTasks() {
@@ -42,8 +138,22 @@ function renderTasks() {
             : "Add a task to get started.", "p");
     }
 
-    shown.forEach(t => {
-        const item = addItem(list, "task", "");
+    const firstIncompleteIndex = shown.findIndex(t => !t.completed);
+
+    shown.forEach((t, index) => {
+        const isTackleFirst = isAiPriorityView && !t.completed && index === firstIncompleteIndex;
+        const item = addItem(list, isTackleFirst ? "task tackle-first" : "task", "");
+
+        if (isAiPriorityView && !t.completed) {
+            const badgeRow = addItem(item, "ai-badges", "");
+            if (isTackleFirst) {
+                addItem(badgeRow, "tackle-first-badge", "🔥 Tackle First");
+            }
+            if (t.aiScore !== null && t.aiScore !== undefined) {
+                addItem(badgeRow, "ai-score-pill", `AI Score: ${t.aiScore}/100`);
+            }
+        }
+
         const top = addItem(item, "task-top", "");
         const check = addItem(top, "task-check", "", "input");
         check.type = "checkbox";
@@ -60,6 +170,10 @@ function renderTasks() {
         addItem(details, "", "Due: " + t.dueDate, "p");
         addItem(details, "priority " + t.priority, "Priority: " + t.priority, "p");
         addItem(details, "", "Estimated time: " + t.minutes + " minutes", "p");
+
+        if (isAiPriorityView && t.aiRationale) {
+            addItem(details, "ai-rationale", "💡 " + t.aiRationale, "p");
+        }
 
         const actions = addItem(item, "task-actions", "");
         const complete = addItem(actions, "complete-button",
@@ -208,12 +322,31 @@ $("taskForm").addEventListener("submit", event => {
         dueDate,
         priority: $("priority").value,
         minutes,
-        completed: false
+        completed: false,
+        aiRank: null,
+        aiScore: null,
+        aiRationale: ""
     });
 
     event.target.reset();
     renderAll();
 });
+
+if ($("aiPriorityBtn")) {
+    $("aiPriorityBtn").addEventListener("click", () => {
+        if (isAiPriorityView) {
+            setAiPriorityMode(false);
+        } else {
+            fetchAiPrioritization();
+        }
+    });
+}
+
+if ($("resetOrderBtn")) {
+    $("resetOrderBtn").addEventListener("click", () => {
+        setAiPriorityMode(false);
+    });
+}
 
 document.querySelectorAll("[data-filter]").forEach(button => {
     button.addEventListener("click", () => {
