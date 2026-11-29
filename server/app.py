@@ -3,19 +3,31 @@ from flask_cors import CORS
 from database import get_connection
 from ai_service import prioritize_assignments
 
-app = Flask(__name__, static_folder=".", static_url_path="")
+app = Flask(__name__, static_folder="../client", static_url_path="")
 CORS(app)
 
 
-# Serve frontend files directly so everything runs on one origin (http://127.0.0.1:5000)
+# Serve frontend files directly from ../client so everything runs on one origin (http://127.0.0.1:5000)
 @app.route("/")
 def serve_index():
-    return send_from_directory(".", "index.html")
+    return app.send_static_file("index.html")
 
 
 @app.route("/<path:filename>")
 def serve_static(filename):
-    return send_from_directory(".", filename)
+    return send_from_directory("../client", filename)
+
+# Serve frontend files directly so everything runs on one origin (http://127.0.0.1:5000)
+#def serve_index():
+# return send_from_directory(".", "index.html")
+
+# Serve frontend files directly from ../client so everything runs on one origin (http://127.0.0.1:5000)
+
+
+
+
+
+
 
 
 # Courses Routes
