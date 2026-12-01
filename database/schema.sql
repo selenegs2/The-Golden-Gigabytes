@@ -23,5 +23,7 @@ CREATE TABLE assignments (
     title VARCHAR(200) NOT NULL,
     due_date TIMESTAMP NOT NULL,
     priority_score INT DEFAULT 0,
+    priority VARCHAR(10) DEFAULT 'Medium',
+    estimated_minutes INT DEFAULT 0,
     is_completed BOOLEAN DEFAULT FALSE
 );

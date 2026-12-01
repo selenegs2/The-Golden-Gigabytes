@@ -7,7 +7,7 @@ app = Flask(__name__, static_folder="../client", static_url_path="")
 CORS(app)
 
 
-# Serve frontend files directly from ../client so everything runs on one origin (http://127.0.0.1:5000)
+# Serve frontend files
 @app.route("/")
 def serve_index():
     return app.send_static_file("index.html")
@@ -16,18 +16,6 @@ def serve_index():
 @app.route("/<path:filename>")
 def serve_static(filename):
     return send_from_directory("../client", filename)
-
-# Serve frontend files directly so everything runs on one origin (http://127.0.0.1:5000)
-#def serve_index():
-# return send_from_directory(".", "index.html")
-
-# Serve frontend files directly from ../client so everything runs on one origin (http://127.0.0.1:5000)
-
-
-
-
-
-
 
 
 # Courses Routes
@@ -54,23 +42,177 @@ def delete_course(id):
 # Assignments Routes
 @app.route("/assignments", methods=["GET"])
 def get_assignments():
-    return jsonify({"message": "Get all assignments"})
+    conn = get_connection()
+
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT a.id, a.title, c.course_name,
+                       a.due_date, a.priority,
+                       a.estimated_minutes, a.is_completed
+                FROM assignments a
+                JOIN courses c ON a.course_id = c.id
+                WHERE c.user_id = 1
+                ORDER BY a.id
+            """)
+
+            tasks = [
+                {
+                    "id": row[0],
+                    "title": row[1],
+                    "course": row[2],
+                    "dueDate": row[3].strftime("%Y-%m-%d"),
+                    "priority": row[4],
+                    "minutes": row[5],
+                    "completed": row[6]
+                }
+                for row in cursor.fetchall()
+            ]
+
+        return jsonify(tasks)
+
+    finally:
+        conn.close()
 
 
 @app.route("/assignments", methods=["POST"])
 def create_assignment():
-    return jsonify({"message": "Assignment created"})
+    data = request.get_json(silent=True) or {}
 
+    title = data.get("title")
+    course = data.get("course")
+    due_date = data.get("dueDate")
+    priority = data.get("priority", "Medium")
+    minutes = data.get("minutes", 0)
+
+    if not title or not course or not due_date:
+        return jsonify({"error": "Missing required fields"}), 400
+
+    conn = get_connection()
+
+    try:
+        with conn.cursor() as cursor:
+
+            # Check if the course already exists
+            cursor.execute("""
+                SELECT id FROM courses
+                WHERE course_name = %s AND user_id = 1
+            """, (course,))
+
+            existing_course = cursor.fetchone()
+
+            if existing_course:
+                course_id = existing_course[0]
+            else:
+                # Create a new course
+                cursor.execute("""
+                    INSERT INTO courses (user_id, course_name)
+                    VALUES (1, %s)
+                    RETURNING id
+                """, (course,))
+
+                course_id = cursor.fetchone()[0]
+
+            # Save the assignment
+            cursor.execute("""
+                INSERT INTO assignments (
+                    course_id, title, due_date,
+                    priority, estimated_minutes, is_completed
+                )
+                VALUES (%s, %s, %s, %s, %s, FALSE)
+                RETURNING id
+            """, (
+                course_id, title, due_date,
+                priority, minutes
+            ))
+
+            assignment_id = cursor.fetchone()[0]
+
+        conn.commit()
+
+        return jsonify({
+            "id": assignment_id,
+            "title": title,
+            "course": course,
+            "dueDate": due_date,
+            "priority": priority,
+            "minutes": minutes,
+            "completed": False
+        }), 201
+
+    except Exception:
+        conn.rollback()
+        app.logger.exception("Unable to save assignment")
+        return jsonify({"error": "Unable to save assignment"}), 500
+
+    finally:
+        conn.close()
 
 @app.route("/assignments/<int:id>", methods=["PUT"])
 def update_assignment(id):
-    return jsonify({"message": f"Assignment {id} updated"})
+    data = request.get_json(silent=True) or {}
 
+    if not isinstance(data.get("completed"), bool):
+        return jsonify({"error": "Invalid completed status"}), 400
+
+    conn = get_connection()
+
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE assignments
+                SET is_completed = %s
+                WHERE id = %s
+                AND course_id IN (
+                    SELECT id FROM courses
+                    WHERE user_id = 1
+                )
+            """, (data["completed"], id))
+
+            if cursor.rowcount == 0:
+                return jsonify({"error": "Assignment not found"}), 404
+
+        conn.commit()
+
+        return jsonify({"message": "Assignment updated"})
+
+    except Exception:
+        conn.rollback()
+        app.logger.exception("Assignment update failed")
+        return jsonify({"error": "Unable to update assignment"}), 500
+
+    finally:
+        conn.close()
 
 @app.route("/assignments/<int:id>", methods=["DELETE"])
 def delete_assignment(id):
-    return jsonify({"message": f"Assignment {id} deleted"})
+    conn = get_connection()
 
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                DELETE FROM assignments
+                WHERE id = %s
+                AND course_id IN (
+                    SELECT id FROM courses
+                    WHERE user_id = 1
+                )
+            """, (id,))
+
+            if cursor.rowcount == 0:
+                return jsonify({"error": "Assignment not found"}), 404
+
+        conn.commit()
+
+        return jsonify({"message": "Assignment deleted"})
+
+    except Exception:
+        conn.rollback()
+        app.logger.exception("Assignment deletion failed")
+        return jsonify({"error": "Unable to delete assignment"}), 500
+
+    finally:
+        conn.close()
 
 # AI Routes
 @app.route("/api/ai/prioritize", methods=["POST"])
@@ -88,10 +230,12 @@ def prioritize_tasks():
     try:
         courses = []
         assignments = []
+        loaded_from_db = False
 
         # Try loading from PostgreSQL first
         try:
             conn = get_connection()
+
             with conn.cursor() as cursor:
                 cursor.execute("""
                     SELECT id, course_name
@@ -105,7 +249,8 @@ def prioritize_tasks():
                 ]
 
                 cursor.execute("""
-                    SELECT a.id, a.title, c.course_name, a.due_date
+                    SELECT a.id, a.title, c.course_name, a.due_date,
+                    a priority, a estimated_minutes
                     FROM assignments a
                     JOIN courses c ON a.course_id = c.id
                     WHERE c.user_id = %s
@@ -117,64 +262,102 @@ def prioritize_tasks():
                         "assignment_id": row[0],
                         "title": row[1],
                         "course": row[2],
-                        "due_date": str(row[3])
+                        "due_date": str(row[3]).strftime("%Y-%m-%d"),
+                        "priority": row[4],
+                        "minutes": row[5]
                     }
                     for row in cursor.fetchall()
                 ]
-        except Exception as db_err:
-            app.logger.warning(f"DB fetch skipped/failed, checking client tasks: {db_err}")
 
-        # Fallback to tasks sent from the frontend if DB has none yet
+                loaded_from_db = bool(assignments)
+
+        except Exception as db_err:
+            app.logger.warning(
+                f"DB fetch skipped/failed, checking client tasks: {db_err}"
+            )
+
+        # Fallback to tasks sent from the frontend
         if not assignments and isinstance(client_tasks, list) and client_tasks:
             assignments = [
                 {
                     "assignment_id": t.get("id", idx + 1),
                     "title": t.get("title", ""),
                     "course": t.get("course", "General"),
-                    "due_date": str(t.get("dueDate", ""))
+                    "due_date": str(t.get("dueDate", "")),
+                    "priority": t.get("priority", "Medium"),
+                    "minutes": t.get("minutes", 0)
                 }
                 for idx, t in enumerate(client_tasks)
                 if not t.get("completed", False)
             ]
+
             courses = [
                 {"course": c}
-                for c in sorted({a["course"] for a in assignments if a.get("course")})
+                for c in sorted({
+                    a["course"]
+                    for a in assignments
+                    if a.get("course")
+                })
             ]
 
         if not assignments:
-            return jsonify({"recommendations": [], "prioritized_assignments": []})
+            return jsonify({
+                "recommendations": [],
+                "prioritized_assignments": []
+            })
 
-        result = prioritize_assignments({
-            "courses": courses,
-            "assignments": assignments
-        })
+        # Prepare tasks for the AI service
+        ai_tasks = [
+            {
+                "id": task["assignment_id"],
+                "title": task["title"],
+                "course": task["course"],
+                "due_date": task["due_date"],
+                "priority": task.get("priority", "Medium"),
+                "minutes": task.get("minutes", 0)
+            }
+            for task in assignments
+        ]
 
-        recommendations = result.get("recommendations", []) if isinstance(result, dict) else []
+        result = prioritize_assignments(ai_tasks)
+
+        recommendations = (
+            result.get("prioritized_tasks", [])
+            if isinstance(result, dict)
+            else []
+        )
+
         rec_by_id = {
-            str(item.get("assignment_id")): item
+            str(item.get("id")): item
             for item in recommendations
-            if isinstance(item, dict) and item.get("assignment_id") is not None
+            if isinstance(item, dict)
+            and item.get("id") is not None
         }
 
         prioritized_assignments = []
+
         for task in assignments:
             rec = rec_by_id.get(str(task["assignment_id"]), {})
-            score = rec.get("priority_score", 0)
+            score = rec.get("ai_score", 0)
             rationale = rec.get("rationale", "")
 
             prioritized_assignments.append({
                 **task,
                 "ai_priority_score": score,
-                "ai_rationale": rationale,
+                "ai_rationale": rationale
             })
 
         prioritized_assignments.sort(
-            key=lambda t: t["ai_priority_score"] if isinstance(t["ai_priority_score"], (int, float)) else 0,
+            key=lambda t: (
+                t["ai_priority_score"]
+                if isinstance(t["ai_priority_score"], (int, float))
+                else 0
+            ),
             reverse=True
         )
 
-        # Optional temporary DB update when requested and DB connection is active
-        if persist_temporary and conn is not None:
+        # Optional temporary DB update
+        if persist_temporary and conn is not None and loaded_from_db:
             try:
                 with conn.cursor() as cursor:
                     for task in prioritized_assignments:
@@ -188,10 +371,14 @@ def prioritize_tasks():
                             task["ai_rationale"],
                             task["assignment_id"]
                         ))
+
                 conn.commit()
+
             except Exception as update_err:
                 conn.rollback()
-                app.logger.warning(f"Temporary DB update skipped: {update_err}")
+                app.logger.warning(
+                    f"Temporary DB update skipped: {update_err}"
+                )
 
         return jsonify({
             "recommendations": recommendations,
@@ -201,8 +388,12 @@ def prioritize_tasks():
     except Exception:
         if conn is not None:
             conn.rollback()
+
         app.logger.exception("AI prioritization failed")
-        return jsonify({"error": "Unable to prioritize tasks"}), 503
+
+        return jsonify({
+            "error": "Unable to prioritize tasks"
+        }), 503
 
     finally:
         if conn is not None:
