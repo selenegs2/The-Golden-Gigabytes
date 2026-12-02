@@ -3,14 +3,14 @@
 **Project Title:** Golden Pages Planner
 
 ## Project Overview:
-Golden Pages is a web-based student planner developed by The Golden Gigabytes. The application helps university students organize assignments, manage deadlines, prioritize tasks, and improve their time management.
+Golden Pages Planner is a web-based planner designed to help students improve their academic performance, become more organized in their studies, and manage their time more effectively. Our platform provides students with their own dashboard to help them manage their academic responsibilities more easily.
 
 ## Main Features:
 - Add, view, complete, and delete assignments
 - Organize assignments by course
 - Set due dates, priority levels, and estimated time for each assignment
 - View upcoming deadlines and academic activities
-- Access a personalized calendar and student dashboard
+- Access a personalized calendar 
 - Prioritize assignments using AI recommendations
 - Store and retrieve assignments using PostgreSQL
 
@@ -50,13 +50,13 @@ sudo service postgresql start
 sudo runuser -u postgres -- createdb golden_pages
 ```
 
-**6. Initialize the Database Schema :**
+**6. Set Up the Database Tables:**
 
 ```bash
 sudo runuser -u postgres -- psql -d golden_pages -v ON_ERROR_STOP=1 < database/schema.sql
 ```
 
-**7. Configure the Database Connection:**
+**7. Connect to the Database:**
 
 - Open PostgreSQL:
 ```bash
@@ -78,14 +78,14 @@ ALTER USER postgres WITH PASSWORD 'your_local_password';
  Update the password in `server/database.py` to match
 your local PostgreSQL password.
 
-**8. Create a Demo User:**
+**8. Create a Test User:**
 
 ```bash
 sudo runuser -u postgres -- psql -d golden_pages
 ```
 
 Run:
-```bash
+```sql
 INSERT INTO users (id, username, email)
 VALUES (1, 'student', 'student@example.com');
 
@@ -97,14 +97,15 @@ Exit PostgreSQL:
 \q
 ```
 
-**9. Configure the OpenAI API:**
+**9. Set Up the OpenAI API Key**
 Obtain an OpenAI API key and configure it as an environment variable:
 
 ```bash
 export OPENAI_API_KEY="your_api_key"
 ```
+Important: Keep your API key private and do not upload it to GitHub.
 
-## Running the Application:
+## How to Run the Application:
 
 **1. Navigate to the server directory:**
 
@@ -121,7 +122,7 @@ python app.py
 **3. Open the application in your browser:**
 http://localhost:5000
 
-When using GitHub Codespaces, open port 5000 from the Ports tab and select Open in Browser.
+Important: If you are using GitHub Codespaces, open port 5000 from the Ports tab and select Open in Browser.
 
 ## API Endpoints:
 | Method | Endpoint | Description |
@@ -139,7 +140,7 @@ The following functionalities were tested:
 - Marking assigments as completed
 - Deleting assigments permanently
 - Displaying task prioritization recommendations
-- Updating the student dashboard and calendar
+- Viewing assigned tasks on the calendar
 
 ## Future Work
 Our team plans to expand the application's functional and technical capabilities by implementing the following features:
@@ -156,7 +157,7 @@ Our team plans to expand the application's functional and technical capabilities
 
 - Automatic database synchronization when an internet connection is restored.
 
-These improvements aim to enhance the application's usability, reliability, and efficiency while helping students manage their academic responsibilities more effectively.
+Through these improvements, we aim not only to enhance the application's usability, reliability, and efficiency but also to help more students take full advantage of our platform to manage their academic responsibilities more effectively.
 
 ## Team Members:
 - Sevona
