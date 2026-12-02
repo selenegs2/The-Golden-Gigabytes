@@ -98,6 +98,7 @@ Exit PostgreSQL:
 ```
 
 **9. Set Up the OpenAI API Key**
+
 Obtain an OpenAI API key and configure it as an environment variable:
 
 ```bash
