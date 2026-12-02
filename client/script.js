@@ -4,7 +4,6 @@ const CURRENT_USER_ID = 1;
 const API_BASE = "";
 
 let tasks = [];
-let nextId = 1;
 let currentFilter = "all";
 let isAiPriorityView = false;
 let selectedDate = dateKey(new Date());
@@ -159,9 +158,8 @@ function renderTasks() {
         check.type = "checkbox";
         check.checked = t.completed;
         check.setAttribute("aria-label", "Mark task complete");
-        check.addEventListener("change", () => {
-            t.completed = check.checked;
-            renderAll();
+        check.addEventListener("change", async () => {
+            await updateTask(t.id,check.checked);
         });
 
         const details = addItem(top, "task-details", "");
@@ -178,15 +176,13 @@ function renderTasks() {
         const actions = addItem(item, "task-actions", "");
         const complete = addItem(actions, "complete-button",
             t.completed ? "Mark Incomplete" : "Mark Complete", "button");
-        complete.addEventListener("click", () => {
-            t.completed = !t.completed;
-            renderAll();
+        complete.addEventListener("click", async () => {
+            await updateTask(t.id, !t.completed);
         });
 
         const remove = addItem(actions, "delete-button", "Delete", "button");
-        remove.addEventListener("click", () => {
-            tasks = tasks.filter(other => other.id !== t.id);
-            renderAll();
+        remove.addEventListener("click", async () => {
+            await deleteTask(t.id);
         });
     });
 
@@ -302,7 +298,63 @@ function renderAll() {
     renderCalendar();
 }
 
-$("taskForm").addEventListener("submit", event => {
+async function loadTasks() {
+    try {
+        const res = await fetch(`${API_BASE}/assignments`);
+
+        if (!res.ok) {
+            throw new Error("Unable to load tasks");
+        }
+
+        tasks = await res.json();
+        renderAll();
+
+    } catch (err) {
+        console.error("Error loading tasks:", err);
+        alert("Unable to load saved tasks.");
+    }
+}
+
+async function updateTask(id, completed) {
+    try {
+        const res = await fetch(`${API_BASE}/assignments/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ completed })
+        });
+
+        if (!res.ok) {
+            throw new Error("Unable to update task");
+        }
+
+        await loadTasks();
+
+    } catch (err) {
+        console.error("Error updating task:", err);
+        alert("Unable to update task.");
+        renderAll();
+    }
+}
+
+async function deleteTask(id) {
+    try {
+        const res = await fetch(`${API_BASE}/assignments/${id}`, {
+            method: "DELETE"
+        });
+
+        if (!res.ok) {
+            throw new Error("Unable to delete task");
+        }
+
+        await loadTasks();
+
+    } catch (err) {
+        console.error("Error deleting task:", err);
+        alert("Unable to delete task.");
+    }
+}
+
+$("taskForm").addEventListener("submit",async event => {
     event.preventDefault();
 
     const title = $("taskTitle").value.trim();
@@ -315,21 +367,30 @@ $("taskForm").addEventListener("submit", event => {
         return;
     }
 
-    tasks.push({
-        id: nextId++,
+    const newTask = {
         title,
         course,
         dueDate,
         priority: $("priority").value,
         minutes,
         completed: false,
-        aiRank: null,
-        aiScore: null,
-        aiRationale: ""
-    });
+    };
 
+    try{
+        const res = await fetch(`${API_BASE}/assignments`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(newTask)
+        });
+        if (!res.ok) {
+            throw new Error("Unable to save task");
+        }
     event.target.reset();
-    renderAll();
+    await loadTasks();
+    } catch (err) {
+        console.error("Error saving task:", err);
+        alert("Unable to save task.");
+    }
 });
 
 if ($("aiPriorityBtn")) {
@@ -383,3 +444,4 @@ document.querySelectorAll("[data-view]").forEach(button => {
 });
 
 renderAll();
+loadTasks();
