@@ -20,9 +20,15 @@ Golden Pages Planner is a web-based planner designed to help students improve th
 - **Database:** PostgreSQL
 - **AI Integration:** OpenAI API
 
+## Required Software: 
+- Git
+- Python 3
+- PostgreSQL
+
 
 ## Installation and Setup:
 **1. Clone the Repository:**
+
 ```bash
 git clone https://github.com/selenegs2/The-Golden-Gigabytes.git
 cd The-Golden-Gigabytes
@@ -31,9 +37,10 @@ cd The-Golden-Gigabytes
 **2. Install Python Dependencies:**
 
 ```bash
-pip install -r server/requirements.txt
+python -m pip install -r server/requirements.txt
 ```
 **3.Install PostgreSQL:**
+
 ```bash
 sudo apt update
 sudo apt install postgresql postgresql-contrib -y
@@ -108,19 +115,26 @@ Important: Keep your API key private and do not upload it to GitHub.
 
 ## How to Run the Application:
 
-**1. Navigate to the server directory:**
+**1.Make sure PostgreSQL is running:**
+
+```bash
+sudo service postgresql start
+```
+
+
+**2. Navigate to the server directory:**
 
 ```bash
 cd server
 ```
 
-**2. Start the Flask server:**
+**3. Start the Flask server:**
 
 ```bash
 python app.py
 ```
 
-**3. Open the application in your browser:**
+**4. Open the application in your browser:**
 http://localhost:5000
 
 Important: If you are using GitHub Codespaces, open port 5000 from the Ports tab and select Open in Browser.
